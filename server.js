@@ -1,5 +1,6 @@
 const express = require("express");
-const { exec } = require("child_process");
+const { execFile } = require("child_process");
+const net = require("net");
 const path = require("path");
 const fs = require("fs");
 
@@ -78,7 +79,15 @@ app.post("/", (req, res) => {
   if (!host) {
     return res.status(400).type("html").send(page("Host is required.", null));
   }
-  exec(`ping -c 1 -W 2 ${host}`, { timeout: 4000 }, (err, stdout, stderr) => {
+  // Only accept a plain IP address or hostname: letters, digits, dots and
+  // hyphens, no leading hyphen (so it can't be read as a ping option).
+  const hostname = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/;
+  if (!net.isIP(host) && !hostname.test(host)) {
+    return res.status(400).type("html").send(page("Enter a hostname or IP address only.", null));
+  }
+  // execFile runs ping directly with an argument list: no shell, so characters
+  // like ; | & $( ) are never treated as commands.
+  execFile("ping", ["-c", "1", "-W", "2", host], { timeout: 4000 }, (err, stdout, stderr) => {
     const detail = (stdout || stderr || (err && err.message) || "no reply").slice(0, 800);
     const status = err ? "down" : "up";
     res.type("html").send(page(null, { host, status, detail }));
